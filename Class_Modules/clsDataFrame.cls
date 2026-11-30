@@ -3185,7 +3185,7 @@ Private Sub writeArrToDelimited(ByVal filePath As String, ByRef arr As Variant, 
     Dim r As Long, c As Long
     For r = rL To rU
         For c = cL To cU
-            buff(1 + c - cL) = arr(r, c)
+            buff(1 + c - cL) = IIf(IsNull(arr(r, c)), vbNullString, arr(r, c))
         Next c
 
         lines(1 + r - rL) = Join(buff, delimiter)
