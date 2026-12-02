@@ -8,7 +8,7 @@ Attribute VB_Creatable = False
 Attribute VB_PredeclaredId = False
 Attribute VB_Exposed = False
 '@IgnoreModule RedundantByRefModifier
-' VERSION 1.2.4
+' VERSION 1.2.6
 Option Explicit
 ''*********************************************************************************
 '' ***   This class module contains all functionality for Pseudo_Pandas.        ***
@@ -292,7 +292,7 @@ End Function
 '   Returns:
 '       Array(colName1, colName2, ... colNamen) of the dataframe
 '---------------------------------------------------------------------------------
-Public Function Columns(Optional ByVal printNames As Boolean = True) As Variant
+Public Function Columns(Optional ByVal printNames As Boolean = False) As Variant
     Columns = dict_df.keys
     If printNames Then Debug.Print Join(dict_df.keys, ", ")
 End Function
@@ -979,7 +979,7 @@ Public Function Pivot(ByRef idCols As Variant, ByVal namesFrom As String, ByVal 
     Set Pivot = newDf
 End Function
 
-Public Function Unique(ByVal colName As String, Optional ByVal printVals As Boolean = True) As Variant
+Public Function Unique(ByVal colName As String, Optional ByVal printVals As Boolean = False) As Variant
     If Not Me.HasColumn(colName) Then pandasRaiseError "unique", PANDAS_ERROR_COL_NAME_NOT_EXISTS, colName
        
     Dim dict As Scripting.Dictionary: Set dict = New Scripting.Dictionary
