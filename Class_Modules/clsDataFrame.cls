@@ -8,11 +8,14 @@ Attribute VB_Creatable = False
 Attribute VB_PredeclaredId = False
 Attribute VB_Exposed = False
 '@IgnoreModule RedundantByRefModifier
-' VERSION 1.2.6
+' VERSION 1.2.7
 Option Explicit
 ''*********************************************************************************
 '' ***   This class module contains all functionality for Pseudo_Pandas.        ***
 '' ***   GitHub Link: https://github.com/ChristopherSBond/Pseudo_Pandas         ***
+'' ***                                                                          ***
+'' ***   Required VBA Reference:                                                ***
+'' ***      Microsoft Scripting Runtime                                         ***
 ''*********************************************************************************
 
 ' Pandas specific values
@@ -94,11 +97,15 @@ End Enum
 
 Private Enum aggOp
     AGG_UNK = 0
-    agg_sum
+    AGG_SUM
     AGG_MEAN
     AGG_MIN
     AGG_MAX
     AGG_COUNT
+    AGG_VARIANCE_SAMPLE
+    AGG_VARIANCE_POP
+    AGG_STDDEV_SAMPLE
+    AGG_STDDEV_POP
 End Enum
 
 Public Enum joinTypes
@@ -1418,7 +1425,7 @@ End Function
 
 Private Function applyAgg(ByRef rowGroupId() As Long, ByRef colDataToMeasure As Variant, ByVal countGroups As Long, ByVal aggFn As Long) As Variant
     Select Case aggFn
-        Case agg_sum
+        Case AGG_SUM
             applyAgg = aggSum(rowGroupId, colDataToMeasure, countGroups)
             
         Case AGG_COUNT
@@ -1432,7 +1439,19 @@ Private Function applyAgg(ByRef rowGroupId() As Long, ByRef colDataToMeasure As 
             
         Case AGG_MEAN
             applyAgg = aggMean(rowGroupId, colDataToMeasure, countGroups)
-
+        
+        Case AGG_VARIANCE_POP
+            applyAgg = aggVariance(rowGroupId, colDataToMeasure, countGroups, sample:=False)
+        
+        Case AGG_VARIANCE_SAMPLE
+            applyAgg = aggVariance(rowGroupId, colDataToMeasure, countGroups, sample:=True)
+                
+        Case AGG_STDDEV_POP
+            applyAgg = aggStdDev(rowGroupId, colDataToMeasure, countGroups, sample:=False)
+        
+        Case AGG_STDDEV_SAMPLE
+            applyAgg = aggStdDev(rowGroupId, colDataToMeasure, countGroups, sample:=True)
+        
     End Select
 End Function
 
@@ -1489,6 +1508,47 @@ Private Function aggMean(ByRef rowGroupId() As Long, ByRef colDataToMeasure As V
     aggMean = meanAcc
 End Function
 
+Private Function aggVariance(ByRef rowGroupId() As Long, ByRef colDataToMeasure As Variant, ByVal countGroups As Long, Optional ByVal sample As Boolean = True) As Variant
+    Dim meanAcc As Variant: meanAcc = aggMean(rowGroupId, colDataToMeasure, countGroups)
+    
+    Dim sumSqResAcc() As Double: ReDim sumSqResAcc(0 To countGroups - 1)
+    Dim cntAcc() As Long: ReDim cntAcc(0 To countGroups - 1)
+    
+    Dim numRows As Long: numRows = UBound(rowGroupId) - LBound(rowGroupId) + 1
+    Dim rowIdx As Long
+    For rowIdx = 0 To numRows - 1
+        Dim rowValue As Variant: rowValue = colDataToMeasure(rowIdx)
+        
+        ' scalarArith handles Null values, so prefer instead of manually adding the two
+        cntAcc(rowGroupId(rowIdx)) = cntAcc(rowGroupId(rowIdx)) + 1
+        
+        sumSqResAcc(rowGroupId(rowIdx)) = _
+                scalarArith(OP_ADD, sumSqResAcc(rowGroupId(rowIdx)), scalarArith(OP_POW, scalarArith(OP_SUB, rowValue, meanAcc(rowGroupId(rowIdx))), 2))
+    Next rowIdx
+
+    Dim varianceAcc As Variant: ReDim varianceAcc(0 To countGroups - 1)
+
+    Dim groupIdx As Long
+    For groupIdx = 0 To countGroups - 1
+        varianceAcc(groupIdx) = scalarArith(OP_DIV, sumSqResAcc(groupIdx), cntAcc(groupIdx) - IIf(sample, 1, 0))
+    Next groupIdx
+    
+    aggVariance = varianceAcc
+End Function
+
+Private Function aggStdDev(ByRef rowGroupId() As Long, ByRef colDataToMeasure As Variant, ByVal countGroups As Long, Optional ByVal sample As Boolean = True) As Variant
+    Dim varianceAcc As Variant: varianceAcc = aggVariance(rowGroupId, colDataToMeasure, countGroups, sample)
+    
+    Dim aggStdDevAcc As Variant: ReDim aggStdDevAcc(0 To countGroups - 1)
+    
+    Dim groupIdx As Long
+    For groupIdx = 0 To countGroups - 1
+        aggStdDevAcc(groupIdx) = scalarArith(OP_POW, varianceAcc(groupIdx), 0.5)
+    Next groupIdx
+    
+    aggStdDev = aggStdDevAcc
+End Function
+
 Private Function aggExtreme(ByRef rowGroupId() As Long, ByRef colDataToMeasure As Variant, ByVal countGroups As Long, getMax As Boolean) As Variant
     ' Tracks if a number has been stored for each group. There is no safe way to compare max without storing the first value in the group
     Dim seen() As Boolean: ReDim seen(0 To countGroups - 1)
@@ -1524,19 +1584,28 @@ Private Function aggFunctionRegistry() As Scripting.Dictionary
     If m_aggFnNames Is Nothing Then
         Dim aggFnNames As Scripting.Dictionary: Set aggFnNames = New Scripting.Dictionary
         
-        aggFnNames.Add "sum", agg_sum
+        ' ignore case for keys
+        aggFnNames.CompareMode = TextCompare
+        
+        aggFnNames.Add "sum", AGG_SUM
         aggFnNames.Add "count", AGG_COUNT
         aggFnNames.Add "max", AGG_MAX
         aggFnNames.Add "min", AGG_MIN
         aggFnNames.Add "mean", AGG_MEAN
-        
+        aggFnNames.Add "var.p", AGG_VARIANCE_POP
+        aggFnNames.Add "var.s", AGG_VARIANCE_SAMPLE
+        aggFnNames.Add "stdev.p", AGG_STDDEV_POP
+        aggFnNames.Add "stdev.s", AGG_STDDEV_SAMPLE
+            
         Set m_aggFnNames = aggFnNames
     End If
     Set aggFunctionRegistry = m_aggFnNames
 End Function
 
 Private Function getAggFunctionCode(ByVal aggFunctionName As String) As Long
-    If aggFunctionRegistry().Exists(aggFunctionName) Then
+    Dim dictAggFunctionRegistry  As Scripting.Dictionary: Set dictAggFunctionRegistry = aggFunctionRegistry()
+        
+    If dictAggFunctionRegistry.Exists(aggFunctionName) Then
         getAggFunctionCode = aggFunctionRegistry(aggFunctionName)
     Else
         getAggFunctionCode = AGG_UNK

@@ -65,7 +65,10 @@ Public Sub testSmallDataset()
 
     df.Filter(" 'A' == abs(round('C'*3, 2)) ").Head
 
-    df.ListOperationsForTextExpressions
+    df.GroupByAgg("A", "B", "var.p").Head
+    df.GroupByAgg("A", "B", "var.s").Head
+    df.GroupByAgg("A", "B", "stdev.p").Head
+    df.GroupByAgg("A", "B", "stdev.s").Head
 
 End Sub
 
