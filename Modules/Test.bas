@@ -69,6 +69,7 @@ Public Sub testSmallDataset()
     df.GroupByAgg("A", "B", "var.s").Head
     df.GroupByAgg("A", "B", "stdev.p").Head
     df.GroupByAgg("A", "B", "stdev.s").Head
+    df.GroupByAgg("A", "B", "median").Head
 
 End Sub
 

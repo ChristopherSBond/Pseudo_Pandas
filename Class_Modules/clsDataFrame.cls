@@ -8,7 +8,7 @@ Attribute VB_Creatable = False
 Attribute VB_PredeclaredId = False
 Attribute VB_Exposed = False
 '@IgnoreModule RedundantByRefModifier
-' VERSION 1.2.7
+' VERSION 1.2.8
 Option Explicit
 ''*********************************************************************************
 '' ***   This class module contains all functionality for Pseudo_Pandas.        ***
@@ -99,6 +99,7 @@ Private Enum aggOp
     AGG_UNK = 0
     AGG_SUM
     AGG_MEAN
+    AGG_MEDIAN
     AGG_MIN
     AGG_MAX
     AGG_COUNT
@@ -858,7 +859,7 @@ Public Function Sort(ByVal colNames As Variant, Optional ByVal ascending As Vari
     
 End Function
 
-Public Function Pivot(ByRef idCols As Variant, ByVal namesFrom As String, ByVal valsFrom As String) As clsDataFrame
+Public Function pivot(ByRef idCols As Variant, ByVal namesFrom As String, ByVal valsFrom As String) As clsDataFrame
     Dim r As Long
     Dim j As Long
     Dim c As Long
@@ -983,7 +984,7 @@ Public Function Pivot(ByRef idCols As Variant, ByVal namesFrom As String, ByVal 
 
     Dim newDf As clsDataFrame: Set newDf = New clsDataFrame
     newDf.FromArray out
-    Set Pivot = newDf
+    Set pivot = newDf
 End Function
 
 Public Function Unique(ByVal colName As String, Optional ByVal printVals As Boolean = False) As Variant
@@ -1451,10 +1452,25 @@ Private Function applyAgg(ByRef rowGroupId() As Long, ByRef colDataToMeasure As 
         
         Case AGG_STDDEV_SAMPLE
             applyAgg = aggStdDev(rowGroupId, colDataToMeasure, countGroups, sample:=True)
+            
+        Case AGG_MEDIAN
+            applyAgg = aggMedian(rowGroupId, colDataToMeasure, countGroups)
         
     End Select
 End Function
 
+'************************************************************************************************************************
+' aggSum
+'   Purpose:
+'       Get the sum of the column of data passed for each groupID in rowGroupID
+'   Parameter:
+'             rowGroupId: array that matches each row of the column data to its associated groupId
+'       colDataToMeasure: column of data that is being measured (in this case, the column of data to be summed) in the df
+'            countGroups: number of total groups (parameter used to avoid using lbound() and ubound() each aggregation)
+'   Returns:
+'       An array with the sum of colDataToMeasure for each group
+'       Array is indexed into using the groupID
+'---------------------------------------------------------------------------------
 Private Function aggSum(ByRef rowGroupId() As Long, ByRef colDataToMeasure As Variant, ByVal countGroups As Long) As Variant
     Dim sumAcc() As Variant: ReDim sumAcc(0 To countGroups - 1)
     
@@ -1471,6 +1487,18 @@ Private Function aggSum(ByRef rowGroupId() As Long, ByRef colDataToMeasure As Va
     aggSum = sumAcc
 End Function
 
+'************************************************************************************************************************
+' aggCount
+'   Purpose:
+'       Get the count of rows for the column of data passed for each groupID in rowGroupID
+'   Parameter:
+'             rowGroupId: array that matches each row of the column data to its associated groupId
+'       colDataToMeasure: column of data that is being measured (in this case, the column of data to be counted) in the df
+'            countGroups: number of total groups (parameter used to avoid using lbound() and ubound() each aggregation)
+'   Returns:
+'       An array with the count of rows for each group
+'       Array is indexed into using the groupID
+'---------------------------------------------------------------------------------
 Private Function aggCount(ByRef rowGroupId() As Long, ByRef colDataToMeasure As Variant, ByVal countGroups As Long) As Long()
     Dim cntAcc() As Long: ReDim cntAcc(0 To countGroups - 1)
     
@@ -1483,6 +1511,18 @@ Private Function aggCount(ByRef rowGroupId() As Long, ByRef colDataToMeasure As 
     aggCount = cntAcc
 End Function
 
+'************************************************************************************************************************
+' aggMean
+'   Purpose:
+'       Get the mean of the column of data passed for each groupID in rowGroupID
+'   Parameter:
+'             rowGroupId: array that matches each row of the column data to its associated groupId
+'       colDataToMeasure: column of data that is being measured (in this case, the column of data to find the mean of) in the df
+'            countGroups: number of total groups (parameter used to avoid using lbound() and ubound() each aggregation)
+'   Returns:
+'       An array with the mean of the column of data for each group
+'       Array is indexed into using the groupID
+'---------------------------------------------------------------------------------
 Private Function aggMean(ByRef rowGroupId() As Long, ByRef colDataToMeasure As Variant, ByVal countGroups As Long) As Variant
     Dim sumAcc() As Variant: ReDim sumAcc(0 To countGroups - 1)
     Dim cntAcc() As Long: ReDim cntAcc(0 To countGroups - 1)
@@ -1508,6 +1548,19 @@ Private Function aggMean(ByRef rowGroupId() As Long, ByRef colDataToMeasure As V
     aggMean = meanAcc
 End Function
 
+'************************************************************************************************************************
+' aggVariance
+'   Purpose:
+'       Get the variance of the column of data passed for each groupID in rowGroupID
+'   Parameter:
+'             rowGroupId: array that matches each row of the column data to its associated groupId
+'       colDataToMeasure: column of data that is being measured (in this case, the column of data to find the variance of) in the df
+'            countGroups: number of total groups (parameter used to avoid using lbound() and ubound() each aggregation)
+'                 sample: true if wanting the sample variance, false if wanting the pop variance
+'   Returns:
+'       An array with the variance of the column of data for each group
+'       Array is indexed into using the groupID
+'---------------------------------------------------------------------------------
 Private Function aggVariance(ByRef rowGroupId() As Long, ByRef colDataToMeasure As Variant, ByVal countGroups As Long, Optional ByVal sample As Boolean = True) As Variant
     Dim meanAcc As Variant: meanAcc = aggMean(rowGroupId, colDataToMeasure, countGroups)
     
@@ -1536,6 +1589,19 @@ Private Function aggVariance(ByRef rowGroupId() As Long, ByRef colDataToMeasure 
     aggVariance = varianceAcc
 End Function
 
+'************************************************************************************************************************
+' aggStdDev
+'   Purpose:
+'       Get the standard deviation of the column of data passed for each groupID in rowGroupID
+'   Parameter:
+'             rowGroupId: array that matches each row of the column data to its associated groupId
+'       colDataToMeasure: column of data that is being measured (in this case, the column of data to find the stdev of) in the df
+'            countGroups: number of total groups (parameter used to avoid using lbound() and ubound() each aggregation)
+'                 sample: true if wanting the sample stdev, false if wanting the pop stdev
+'   Returns:
+'       An array with the stdev of the column of data for each group
+'       Array is indexed into using the groupID
+'---------------------------------------------------------------------------------
 Private Function aggStdDev(ByRef rowGroupId() As Long, ByRef colDataToMeasure As Variant, ByVal countGroups As Long, Optional ByVal sample As Boolean = True) As Variant
     Dim varianceAcc As Variant: varianceAcc = aggVariance(rowGroupId, colDataToMeasure, countGroups, sample)
     
@@ -1549,7 +1615,20 @@ Private Function aggStdDev(ByRef rowGroupId() As Long, ByRef colDataToMeasure As
     aggStdDev = aggStdDevAcc
 End Function
 
-Private Function aggExtreme(ByRef rowGroupId() As Long, ByRef colDataToMeasure As Variant, ByVal countGroups As Long, getMax As Boolean) As Variant
+'************************************************************************************************************************
+' aggExtreme
+'   Purpose:
+'       Get the max or min column of data passed for each groupID in rowGroupID
+'   Parameter:
+'             rowGroupId: array that matches each row of the column data to its associated groupId
+'       colDataToMeasure: column of data that is being measured (in this case, the column of data to find the max/min of) in the df
+'            countGroups: number of total groups (parameter used to avoid using lbound() and ubound() each aggregation)
+'                 getMax: true if wanting the max value, false if wanting the min value
+'   Returns:
+'       An array with the max/min of the column of data for each group
+'       Array is indexed into using the groupID
+'---------------------------------------------------------------------------------
+Private Function aggExtreme(ByRef rowGroupId() As Long, ByRef colDataToMeasure As Variant, ByVal countGroups As Long, ByVal getMax As Boolean) As Variant
     ' Tracks if a number has been stored for each group. There is no safe way to compare max without storing the first value in the group
     Dim seen() As Boolean: ReDim seen(0 To countGroups - 1)
     Dim extreme() As Variant: ReDim extreme(0 To countGroups - 1)
@@ -1580,6 +1659,60 @@ Private Function aggExtreme(ByRef rowGroupId() As Long, ByRef colDataToMeasure A
     aggExtreme = extreme
 End Function
 
+'************************************************************************************************************************
+' aggMedian
+'   Purpose:
+'       Get the meadian of the column of data passed for each groupID in rowGroupID
+'   Parameter:
+'             rowGroupId: array that matches each row of the column data to its associated groupId
+'       colDataToMeasure: column of data that is being measured (in this case, the column of data to find the median of) in the df
+'            countGroups: number of total groups (parameter used to avoid using lbound() and ubound() each aggregation)
+'   Returns:
+'       An array with the median of the column of data for each group
+'       Array is indexed into using the groupID
+'---------------------------------------------------------------------------------
+Private Function aggMedian(ByRef rowGroupId() As Long, ByRef colDataToMeasure As Variant, ByVal countGroups As Long) As Variant
+    Dim dict As Scripting.Dictionary: Set dict = New Scripting.Dictionary
+    
+    Dim numRows As Long: numRows = UBound(rowGroupId) - LBound(rowGroupId) + 1
+    Dim rowIdx As Long
+    For rowIdx = 0 To numRows - 1
+        Dim groupID As Long: groupID = rowGroupId(rowIdx)
+        
+        If Not dict.Exists(groupID) Then
+            Dim innerDict As Scripting.Dictionary: Set innerDict = New Scripting.Dictionary
+            Set dict(groupID) = innerDict
+        End If
+
+        dict(groupID)(colDataToMeasure(rowIdx)) = vbNullString
+    Next rowIdx
+    
+    Dim median As Variant: ReDim median(0 To countGroups - 1)
+    
+    Dim group As Variant
+    For Each group In dict
+        Dim arrGroupVals As Variant: arrGroupVals = dict(group).keys
+        sortArray1D arrGroupVals
+        
+        Dim countNums As Variant: countNums = UBound(arrGroupVals) - LBound(arrGroupVals) + 1
+        
+        Dim idxMiddle As Long
+        
+        ' If even number, return the average of the two middle numbers for median
+        If countNums Mod 2 = 0 Then
+            idxMiddle = LBound(arrGroupVals) + countNums \ 2 - 1
+            median(group) = (arrGroupVals(idxMiddle) + arrGroupVals(idxMiddle + 1)) / 2
+            
+        Else
+            idxMiddle = LBound(arrGroupVals) + countNums \ 2
+            median(group) = arrGroupVals(idxMiddle)
+        End If
+
+    Next group
+    
+    aggMedian = median
+End Function
+
 Private Function aggFunctionRegistry() As Scripting.Dictionary
     If m_aggFnNames Is Nothing Then
         Dim aggFnNames As Scripting.Dictionary: Set aggFnNames = New Scripting.Dictionary
@@ -1596,6 +1729,7 @@ Private Function aggFunctionRegistry() As Scripting.Dictionary
         aggFnNames.Add "var.s", AGG_VARIANCE_SAMPLE
         aggFnNames.Add "stdev.p", AGG_STDDEV_POP
         aggFnNames.Add "stdev.s", AGG_STDDEV_SAMPLE
+        aggFnNames.Add "median", AGG_MEDIAN
             
         Set m_aggFnNames = aggFnNames
     End If
@@ -2693,7 +2827,7 @@ End Function
 ' Missing values (Empty/Null/Error) always sort last. The sort is stable.
 Private Sub sortDictByColumns(ByVal dict As Object, ByVal keyCols As Variant, _
                               Optional ByVal ascending As Variant = True)
-    ' ---- Normalize keyCols to an array of names ----
+    ' Normalize keyCols to an array of names
     Dim names() As String, nKeys As Long, k As Long
     If IsArray(keyCols) Then
         nKeys = UBound(keyCols) - LBound(keyCols) + 1
@@ -2708,12 +2842,10 @@ Private Sub sortDictByColumns(ByVal dict As Object, ByVal keyCols As Variant, _
         names(0) = CStr(keyCols)
     End If
 
-    ' ---- Normalize ascending to one Boolean per key ----
+    ' Normalize ascending to one Boolean per key
     Dim asc() As Boolean: ReDim asc(0 To nKeys - 1)
     If IsArray(ascending) Then
-        If UBound(ascending) - LBound(ascending) + 1 <> nKeys Then
-            pandasRaiseError "sortDictByColumns", PANDAS_ERROR_SORT_ASCENDING_MISMATCH
-        End If
+        If UBound(ascending) - LBound(ascending) + 1 <> nKeys Then pandasRaiseError "sortDictByColumns", PANDAS_ERROR_SORT_ASCENDING_MISMATCH
         For k = 0 To nKeys - 1
             asc(k) = CBool(ascending(LBound(ascending) + k))
         Next k
@@ -2723,13 +2855,11 @@ Private Sub sortDictByColumns(ByVal dict As Object, ByVal keyCols As Variant, _
         Next k
     End If
 
-    ' ---- Pull each key column once (avoids repeated dictionary copies) ----
+    ' Pull each key column once (avoids repeated dictionary copies)
     Dim keyArrs() As Variant: ReDim keyArrs(0 To nKeys - 1)
     Dim lbs() As Long: ReDim lbs(0 To nKeys - 1)
     For k = 0 To nKeys - 1
-        If Not dict.Exists(names(k)) Then
-            pandasRaiseError "sortDictByColumns", PANDAS_ERROR_COL_NAME_NOT_EXISTS, names(k)
-        End If
+        If Not dict.Exists(names(k)) Then pandasRaiseError "sortDictByColumns", PANDAS_ERROR_COL_NAME_NOT_EXISTS, names(k)
         keyArrs(k) = dict(names(k))
         lbs(k) = LBound(keyArrs(k))
     Next k
@@ -2737,7 +2867,7 @@ Private Sub sortDictByColumns(ByVal dict As Object, ByVal keyCols As Variant, _
     Dim n As Long: n = UBound(keyArrs(0)) - lbs(0) + 1
     If n < 2 Then Exit Sub
 
-    ' ---- Sort an index permutation ----
+    ' Sort an index permutation
     Dim idx() As Long: ReDim idx(0 To n - 1)
     Dim tmp() As Long: ReDim tmp(0 To n - 1)
     Dim i As Long
@@ -2745,7 +2875,7 @@ Private Sub sortDictByColumns(ByVal dict As Object, ByVal keyCols As Variant, _
 
     mergeSortIdxMulti keyArrs, lbs, asc, idx, tmp, 0, n - 1
 
-    ' ---- Apply the permutation to every column ----
+    ' Apply the permutation to every column
     Dim colName As Variant, src As Variant, clb As Long
     Dim dst() As Variant
     For Each colName In dict.keys
@@ -3356,6 +3486,43 @@ Private Function getDictFromArr2d(ByVal arr As Variant, Optional ByVal headers A
 
     Set getDictFromArr2d = dict
 End Function
+
+Private Sub sortArray1D(ByRef arr As Variant)
+    If UBound(arr) <= LBound(arr) Then Exit Sub
+
+    QuickSort arr, LBound(arr), UBound(arr)
+End Sub
+
+Private Sub QuickSort(ByRef arr As Variant, ByVal lo As Long, ByVal hi As Long)
+    Dim i As Long: i = lo
+    Dim j As Long: j = hi
+    
+    Dim pivot As Variant: pivot = arr((lo + hi) \ 2)
+
+    Do While i <= j
+        Do While compareBit(arr(i), pivot) = 1
+            i = i + 1
+        Loop
+        
+        Do While compareBit(arr(j), pivot) = 4
+            j = j - 1
+        Loop
+
+        If i <= j Then
+            Dim tmp As Variant: tmp = arr(i)
+            arr(i) = arr(j)
+            
+            arr(j) = tmp
+
+            i = i + 1
+            j = j - 1
+        End If
+    Loop
+    
+    If lo < j Then QuickSort arr, lo, j
+    If i < hi Then QuickSort arr, i, hi
+
+End Sub
 
 Private Function splitAtAssignment(ByVal expression As String) As Variant
     Dim pos As Long: pos = InStr(expression, "=")
