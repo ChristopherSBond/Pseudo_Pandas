@@ -1672,44 +1672,63 @@ End Function
 '       Array is indexed into using the groupID
 '---------------------------------------------------------------------------------
 Private Function aggMedian(ByRef rowGroupId() As Long, ByRef colDataToMeasure As Variant, ByVal countGroups As Long) As Variant
-    Dim dict As Scripting.Dictionary: Set dict = New Scripting.Dictionary
-    
-    Dim numRows As Long: numRows = UBound(rowGroupId) - LBound(rowGroupId) + 1
-    Dim rowIdx As Long
-    For rowIdx = 0 To numRows - 1
-        Dim groupID As Long: groupID = rowGroupId(rowIdx)
-        
-        If Not dict.Exists(groupID) Then
-            Dim innerDict As Scripting.Dictionary: Set innerDict = New Scripting.Dictionary
-            Set dict(groupID) = innerDict
-        End If
+    ' Assumes groupIDs are 0 .. countGroups-1 and the data values are numeric.
+    Dim n As Long: n = UBound(rowGroupId) - LBound(rowGroupId) + 1
+    Dim lbG As Long: lbG = LBound(rowGroupId)
+    Dim lbV As Long: lbV = LBound(colDataToMeasure)
+    Dim i As Long, g As Long
 
-        dict(groupID)(colDataToMeasure(rowIdx)) = vbNullString
-    Next rowIdx
-    
-    Dim median As Variant: ReDim median(0 To countGroups - 1)
-    
-    Dim group As Variant
-    For Each group In dict
-        Dim arrGroupVals As Variant: arrGroupVals = dict(group).keys
-        sortArray1D arrGroupVals
-        
-        Dim countNums As Variant: countNums = UBound(arrGroupVals) - LBound(arrGroupVals) + 1
-        
-        Dim idxMiddle As Long
-        
-        ' If even number, return the average of the two middle numbers for median
-        If countNums Mod 2 = 0 Then
-            idxMiddle = LBound(arrGroupVals) + countNums \ 2 - 1
-            median(group) = (arrGroupVals(idxMiddle) + arrGroupVals(idxMiddle + 1)) / 2
-            
-        Else
-            idxMiddle = LBound(arrGroupVals) + countNums \ 2
-            median(group) = arrGroupVals(idxMiddle)
-        End If
+    ' Count rows per group
+    Dim starts() As Long: ReDim starts(0 To countGroups)
+    For i = 0 To n - 1
+        g = rowGroupId(lbG + i)
+        starts(g + 1) = starts(g + 1) + 1
+    Next i
 
-    Next group
-    
+    ' Prefix sums -> start offset of each group's slice
+    For g = 1 To countGroups
+        starts(g) = starts(g) + starts(g - 1)
+    Next g
+
+    ' Scatter values into one contiguous array, grouped by group
+    Dim pos() As Long: ReDim pos(0 To countGroups - 1)
+    For g = 0 To countGroups - 1
+        pos(g) = starts(g)
+    Next g
+
+    Dim vals() As Double
+    If n > 0 Then ReDim vals(0 To n - 1)
+    For i = 0 To n - 1
+        g = rowGroupId(lbG + i)
+        vals(pos(g)) = colDataToMeasure(lbV + i)
+        pos(g) = pos(g) + 1
+    Next i
+
+    ' Median of each slice via quickselect
+    Dim median() As Variant: ReDim median(0 To countGroups - 1)
+    Dim lo As Long, hi As Long, cnt As Long, k As Long, j As Long
+    Dim upperMid As Double, lowerMid As Double
+
+    For g = 0 To countGroups - 1
+        lo = starts(g): hi = starts(g + 1) - 1
+        cnt = hi - lo + 1
+        If cnt > 0 Then
+            k = lo + cnt \ 2
+            upperMid = quickSelect(vals, lo, hi, k)
+            If cnt Mod 2 = 1 Then
+                median(g) = upperMid
+            Else
+                ' After selection, everything left of k is <= vals(k),
+                ' so the lower middle is the max of the left part
+                lowerMid = vals(lo)
+                For j = lo + 1 To k - 1
+                    If vals(j) > lowerMid Then lowerMid = vals(j)
+                Next j
+                median(g) = (lowerMid + upperMid) / 2
+            End If
+        End If ' empty groups stay Empty
+    Next g
+
     aggMedian = median
 End Function
 
@@ -3487,43 +3506,36 @@ Private Function getDictFromArr2d(ByVal arr As Variant, Optional ByVal headers A
     Set getDictFromArr2d = dict
 End Function
 
-Private Sub sortArray1D(ByRef arr As Variant)
-    If UBound(arr) <= LBound(arr) Then Exit Sub
+' Hoare's FIND: places the k-th smallest element at index k, with smaller-or-equal
+' elements to its left and larger-or-equal to its right. O(n) average.
+Private Function quickSelect(ByRef a() As Double, ByVal lo As Long, _
+                             ByVal hi As Long, ByVal k As Long) As Double
+    Dim i As Long, j As Long
+    Dim pivot As Double, t As Double
 
-    QuickSort arr, LBound(arr), UBound(arr)
-End Sub
+    Do While lo < hi
+        pivot = a((lo + hi) \ 2)
+        i = lo: j = hi
+        Do
+            Do While a(i) < pivot: i = i + 1: Loop
+            Do While a(j) > pivot: j = j - 1: Loop
+            If i <= j Then
+                t = a(i): a(i) = a(j): a(j) = t
+                i = i + 1: j = j - 1
+            End If
+        Loop While i <= j
 
-Private Sub QuickSort(ByRef arr As Variant, ByVal lo As Long, ByVal hi As Long)
-    Dim i As Long: i = lo
-    Dim j As Long: j = hi
-    
-    Dim pivot As Variant: pivot = arr((lo + hi) \ 2)
-
-    Do While i <= j
-        Do While compareBit(arr(i), pivot) = 1
-            i = i + 1
-        Loop
-        
-        Do While compareBit(arr(j), pivot) = 4
-            j = j - 1
-        Loop
-
-        If i <= j Then
-            Dim tmp As Variant: tmp = arr(i)
-            arr(i) = arr(j)
-            
-            arr(j) = tmp
-
-            i = i + 1
-            j = j - 1
+        If k <= j Then
+            hi = j
+        ElseIf k >= i Then
+            lo = i
+        Else
+            Exit Do
         End If
     Loop
-    
-    If lo < j Then QuickSort arr, lo, j
-    If i < hi Then QuickSort arr, i, hi
 
-End Sub
-
+    quickSelect = a(k)
+End Function
 Private Function splitAtAssignment(ByVal expression As String) As Variant
     Dim pos As Long: pos = InStr(expression, "=")
     ' Skip double-equals
