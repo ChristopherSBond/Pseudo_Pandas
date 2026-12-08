@@ -8,7 +8,7 @@ Attribute VB_Creatable = False
 Attribute VB_PredeclaredId = False
 Attribute VB_Exposed = False
 '@IgnoreModule RedundantByRefModifier
-' VERSION 1.2.8
+' VERSION 1.2.9
 Option Explicit
 ''*********************************************************************************
 '' ***   This class module contains all functionality for Pseudo_Pandas.        ***
@@ -463,8 +463,8 @@ Public Function SelectCols(ParamArray colIdxs() As Variant) As clsDataFrame
     Dim colidx As Variant
     For Each colidx In colIdxs
         If InStr(1, colidx, ":") Then
-            Dim firstCol As Variant: firstCol = split(colidx, ":")(0)
-            Dim lastCol As Variant: lastCol = split(colidx, ":")(1)
+            Dim firstCol As Variant: firstCol = Split(colidx, ":")(0)
+            Dim lastCol As Variant: lastCol = Split(colidx, ":")(1)
             
             If Not IsNumeric(firstCol) Then
                 If Me.HasColumn(firstCol) Then pandasRaiseError "selectCols", PANDAS_ERROR_COL_NAME_NOT_EXISTS, firstCol
@@ -482,7 +482,7 @@ Public Function SelectCols(ParamArray colIdxs() As Variant) As clsDataFrame
             arrSelectedColIdxs = getMergedArr(arrSelectedColIdxs, arrRngBtNums)
         
         ElseIf InStr(1, colidx, ",") Then
-            arrSelectedColIdxs = getMergedArr(arrSelectedColIdxs, split(colidx, ","))
+            arrSelectedColIdxs = getMergedArr(arrSelectedColIdxs, Split(colidx, ","))
         
         ElseIf colidx <> vbNullString Then
             arrSelectedColIdxs = getMergedArr(arrSelectedColIdxs, Array(colidx))
@@ -539,12 +539,12 @@ Public Function SelectRows(ParamArray rowIdxs() As Variant) As clsDataFrame
         If InStr(1, rowIdx, ",") Then
             If hasNonNumericChar(rowIdx, allowComma:=True) Then pandasRaiseError "SelectRows", PANDAS_ERROR_ROW_NOT_NUM, rowIdx
             
-            countIdxs = countIdxs + UBound(split(rowIdx, ",")) + 1
+            countIdxs = countIdxs + UBound(Split(rowIdx, ",")) + 1
         ElseIf InStr(1, rowIdx, ":") Then
             If hasNonNumericChar(rowIdx, allowColon:=True) Then pandasRaiseError "SelectRows", PANDAS_ERROR_ROW_NOT_NUM, rowIdx
             
-            Dim firstNum As Long: firstNum = split(rowIdx, ":")(0)
-            Dim lastNum As Long: lastNum = split(rowIdx, ":")(1)
+            Dim firstNum As Long: firstNum = Split(rowIdx, ":")(0)
+            Dim lastNum As Long: lastNum = Split(rowIdx, ":")(1)
             
             If firstNum > lastNum Then pandasRaiseError "selectRows", PANDAS_ERROR_SELECTED_ROW_INVALID, firstNum & ":" & lastNum
             countIdxs = countIdxs + CLng(lastNum) - CLng(firstNum) + 1
@@ -571,7 +571,7 @@ Public Function SelectRows(ParamArray rowIdxs() As Variant) As clsDataFrame
     Dim selectedIdx As Long
     For Each rowIdx In rowIdxs
         If InStr(1, rowIdx, ",") Then
-            tempArr = split(rowIdx, ",")
+            tempArr = Split(rowIdx, ",")
             For tempIdx = LBound(tempArr) To UBound(tempArr)
                 tempVal = CLng(tempArr(tempIdx))
                 arrSelectedRowIdxs(selectedIdx) = tempVal
@@ -582,7 +582,7 @@ Public Function SelectRows(ParamArray rowIdxs() As Variant) As clsDataFrame
             Next tempIdx
 
         ElseIf InStr(1, rowIdx, ":") Then
-            For tempIdx = split(rowIdx, ":")(0) To split(rowIdx, ":")(1)
+            For tempIdx = Split(rowIdx, ":")(0) To Split(rowIdx, ":")(1)
                 arrSelectedRowIdxs(selectedIdx) = tempIdx
                 selectedIdx = selectedIdx + 1
                 
@@ -1084,16 +1084,19 @@ End Function
 '       clsDataFrame filtered as entered
 '---------------------------------------------------------------------------------
 Public Function Mutate(ByVal expression As String) As clsDataFrame
+    Dim n As Long: n = Me.Shape(0)
+    
     Dim parts As Variant: parts = splitAtAssignment(expression)
     Dim newColName As String: newColName = Replace(Trim$(parts(0)), "'", vbNullString)
     Dim newColExpr As String: newColExpr = Trim$(parts(1))
-
-    Dim n As Long: n = Me.Shape(0)
-
-    ' Evaluate the whole expression once, column-wise
-    Dim arrRpnExpression As Variant: arrRpnExpression = getArrRpnNotation(getArrTokenizedStr(newColExpr))
-    Dim newCol As Variant: newCol = toColumn(evalRpnColumns(arrRpnExpression, n), n)
-
+    Dim newCol As Variant
+    
+    If n <> 0 Then
+        ' Evaluate the whole expression once, column-wise
+        Dim arrRpnExpression As Variant: arrRpnExpression = getArrRpnNotation(getArrTokenizedStr(newColExpr))
+        newCol = toColumn(evalRpnColumns(arrRpnExpression, n), n)
+    End If
+    
     ' Build the result on a copy so the original frame isn't touched
     Dim newDict As Scripting.Dictionary: Set newDict = New Scripting.Dictionary
     Dim k As Variant
@@ -1672,62 +1675,76 @@ End Function
 '       Array is indexed into using the groupID
 '---------------------------------------------------------------------------------
 Private Function aggMedian(ByRef rowGroupId() As Long, ByRef colDataToMeasure As Variant, ByVal countGroups As Long) As Variant
-    ' Assumes groupIDs are 0 .. countGroups-1 and the data values are numeric.
-    Dim n As Long: n = UBound(rowGroupId) - LBound(rowGroupId) + 1
-    Dim lbG As Long: lbG = LBound(rowGroupId)
-    Dim lbV As Long: lbV = LBound(colDataToMeasure)
-    Dim i As Long, g As Long
-
+    Dim numRows As Long: numRows = UBound(rowGroupId) - LBound(rowGroupId) + 1
+    Dim lbGroup As Long: lbGroup = LBound(rowGroupId)
+    Dim lbVal As Long: lbVal = LBound(colDataToMeasure)
+    
+    Dim groupId As Long
+    
     ' Count rows per group
-    Dim starts() As Long: ReDim starts(0 To countGroups)
-    For i = 0 To n - 1
-        g = rowGroupId(lbG + i)
-        starts(g + 1) = starts(g + 1) + 1
-    Next i
+    Dim arrRowsInGroup() As Long: ReDim arrRowsInGroup(0 To countGroups)
+    
+    Dim rowNum As Long
+    For rowNum = 0 To numRows - 1
+        groupId = rowGroupId(lbGroup + rowNum)
+        arrRowsInGroup(groupId + 1) = arrRowsInGroup(groupId + 1) + 1
+    Next rowNum
 
     ' Prefix sums -> start offset of each group's slice
-    For g = 1 To countGroups
-        starts(g) = starts(g) + starts(g - 1)
-    Next g
+    For groupId = 1 To countGroups
+        arrRowsInGroup(groupId) = arrRowsInGroup(groupId) + arrRowsInGroup(groupId - 1)
+    Next groupId
 
-    ' Scatter values into one contiguous array, grouped by group
-    Dim pos() As Long: ReDim pos(0 To countGroups - 1)
-    For g = 0 To countGroups - 1
-        pos(g) = starts(g)
-    Next g
-
-    Dim vals() As Double
-    If n > 0 Then ReDim vals(0 To n - 1)
-    For i = 0 To n - 1
-        g = rowGroupId(lbG + i)
-        vals(pos(g)) = colDataToMeasure(lbV + i)
-        pos(g) = pos(g) + 1
-    Next i
+    ' Scatter values into one contiguous array, organized by group
+    ' E.g., if groupId = 0 has 3 rows, groupId = 1 has 4 rows:
+    '       redim arrOrganizedPosition(0 to 1)
+    '       arrOrganizedPosition(0) = 0, arrOrganizedPosition(1) = 3
+    '       redim arrOrganizedVals(0 to 6) w/ indexes 0 to 2 reserved for groupId = 0, indexes 3 to 6 reserverd for groupId = 1
+    Dim arrOrganizedPosition() As Long: ReDim arrOrganizedPosition(0 To countGroups - 1)
+    For groupId = 0 To countGroups - 1
+        arrOrganizedPosition(groupId) = arrRowsInGroup(groupId)
+    Next groupId
+    
+    Dim arrOrganizedVals() As Double: If numRows > 0 Then ReDim arrOrganizedVals(0 To numRows - 1)
+    For rowNum = 0 To numRows - 1
+        groupId = rowGroupId(lbGroup + rowNum)
+        arrOrganizedVals(arrOrganizedPosition(groupId)) = colDataToMeasure(lbVal + rowNum)
+        arrOrganizedPosition(groupId) = arrOrganizedPosition(groupId) + 1
+    Next rowNum
 
     ' Median of each slice via quickselect
     Dim median() As Variant: ReDim median(0 To countGroups - 1)
-    Dim lo As Long, hi As Long, cnt As Long, k As Long, j As Long
-    Dim upperMid As Double, lowerMid As Double
-
-    For g = 0 To countGroups - 1
-        lo = starts(g): hi = starts(g + 1) - 1
-        cnt = hi - lo + 1
+    
+    For groupId = 0 To countGroups - 1
+        Dim lo As Long: lo = arrRowsInGroup(groupId)
+        Dim hi As Long: hi = arrRowsInGroup(groupId + 1) - 1
+        
+        Dim upperMid As Double
+        Dim lowerMid As Double
+        
+        Dim cnt As Long: cnt = hi - lo + 1
         If cnt > 0 Then
-            k = lo + cnt \ 2
-            upperMid = quickSelect(vals, lo, hi, k)
+            Dim k As Long: k = lo + cnt \ 2
+            
+            upperMid = quickSelect(arrOrganizedVals, lo, hi, k)
+            
             If cnt Mod 2 = 1 Then
-                median(g) = upperMid
+                median(groupId) = upperMid
+            
             Else
-                ' After selection, everything left of k is <= vals(k),
+                ' After selection, everything left of k is <= arrOrganizedVals(k),
                 ' so the lower middle is the max of the left part
-                lowerMid = vals(lo)
+                lowerMid = arrOrganizedVals(lo)
+                
+                Dim j As Long
                 For j = lo + 1 To k - 1
-                    If vals(j) > lowerMid Then lowerMid = vals(j)
+                    If arrOrganizedVals(j) > lowerMid Then lowerMid = arrOrganizedVals(j)
                 Next j
-                median(g) = (lowerMid + upperMid) / 2
+                
+                median(groupId) = (lowerMid + upperMid) / 2
             End If
         End If ' empty groups stay Empty
-    Next g
+    Next groupId
 
     aggMedian = median
 End Function
@@ -1802,7 +1819,7 @@ Private Function pandasGetErrorInfo(ByVal procedureName As String, ByVal errID A
             errDescription = "Column name '" & additionalComment & "' is invalid!"
             errResolution = "Ensure none of the following characters are used in column names:" _
                             & vbNewLine & _
-                            Join(split(PANDAS_VALUES_FORBIDDEN_COL_CHARS, "\"), " ")
+                            Join(Split(PANDAS_VALUES_FORBIDDEN_COL_CHARS, "\"), " ")
         
         Case PANDAS_ERROR_COL_EXISTS_TWICE
             errDescription = "Duplicate column name " & "'" & additionalComment & "'" & " in data!"
@@ -2364,7 +2381,7 @@ End Function
 Private Function IsColumnToken(ByRef token As Variant) As Boolean
     If VarType(token) <> vbString Then Exit Function
     If Len(token) < 2 Then Exit Function
-    IsColumnToken = (left$(token, 1) = "'" And right$(token, 1) = "'")
+    IsColumnToken = (Left$(token, 1) = "'" And Right$(token, 1) = "'")
 End Function
 
 '************************************************************************************************************************
@@ -3101,7 +3118,7 @@ End Function
 '       str: String to check for the forbidden characters
 '---------------------------------------------------------------------------------
 Private Function isValidColumnName(ByVal headerName As String) As Boolean
-    Dim arrForbiddenChars As Variant:  arrForbiddenChars = split(PANDAS_VALUES_FORBIDDEN_COL_CHARS, "\")
+    Dim arrForbiddenChars As Variant:  arrForbiddenChars = Split(PANDAS_VALUES_FORBIDDEN_COL_CHARS, "\")
 
     If isEmptyArray(arrForbiddenChars) Then
         isValidColumnName = InStr(1, headerName, arrForbiddenChars) > 0
@@ -3160,8 +3177,8 @@ Private Sub print_dict(ByVal dict As Scripting.Dictionary, Optional ByVal colSiz
         If Len(col) > colSize Then colTruncated = True
 
         topBorderLine = topBorderLine & String(bufferedColSize, "-")
-        headerRow = headerRow & getCenteredText(bufferedColSize, left$(col, colSize))
-        If Not dictColTypes Is Nothing Then colTypesRow = colTypesRow & getCenteredText(bufferedColSize, "[" & left$(dictColTypes(col), colSize - 2) & "]")
+        headerRow = headerRow & getCenteredText(bufferedColSize, Left$(col, colSize))
+        If Not dictColTypes Is Nothing Then colTypesRow = colTypesRow & getCenteredText(bufferedColSize, "[" & Left$(dictColTypes(col), colSize - 2) & "]")
         
         separatingLine = separatingLine & String(bufferedColSize - 1, "-") & "+"
 
@@ -3192,7 +3209,7 @@ Private Sub print_dict(ByVal dict As Scripting.Dictionary, Optional ByVal colSiz
                 cellValue = dict(col)(rowIdx)
             End If
             If Len(cellValue) > colSize Then colTruncated = True
-            rowText = rowText & getCenteredText(bufferedColSize, left$(cellValue, colSize))
+            rowText = rowText & getCenteredText(bufferedColSize, Left$(cellValue, colSize))
         Next col
 
         allText = allText & vbNewLine & rowText
@@ -3238,7 +3255,7 @@ End Function
 
 Private Function getArrRngBtNums(ByVal num1 As Long, ByVal num2 As Long) As Variant
     Dim lbNum As Long: lbNum = WorksheetFunction.Min(num1, num2)
-    Dim ubNum As Long: ubNum = WorksheetFunction.max(num1, num2)
+    Dim ubNum As Long: ubNum = WorksheetFunction.Max(num1, num2)
 
     Dim arr As Variant: ReDim arr(0 To ubNum - lbNum)
     Dim arrIdx As Long: arrIdx = 0
@@ -3438,15 +3455,15 @@ Private Function getArr2dFromDelimited(ByVal filePath As String, Optional ByVal 
     Close #1
     
     ' Remove UTF-8 BOM if present
-    If left$(textData, 3) = Chr$(239) & Chr$(187) & Chr$(191) Then
+    If Left$(textData, 3) = Chr$(239) & Chr$(187) & Chr$(191) Then
         textData = mid$(textData, 4)
     End If
     
-    Dim lines() As String: lines = split(textData, vbCrLf)
+    Dim lines() As String: lines = Split(textData, vbCrLf)
     
     Dim numRows As Long: numRows = UBound(lines) + 1
     
-    Dim parts() As String: parts = split(lines(0), delimiter)
+    Dim parts() As String: parts = Split(lines(0), delimiter)
     
     Dim numCols As Long: numCols = UBound(parts) + 1
     
@@ -3454,7 +3471,7 @@ Private Function getArr2dFromDelimited(ByVal filePath As String, Optional ByVal 
     
     Dim r As Long
     For r = 0 To numRows - 1
-        parts = split(lines(r), delimiter)
+        parts = Split(lines(r), delimiter)
         Dim c As Long
         For c = 0 To numCols - 1
             If c <= UBound(parts) Then
@@ -3508,21 +3525,20 @@ End Function
 
 ' Hoare's FIND: places the k-th smallest element at index k, with smaller-or-equal
 ' elements to its left and larger-or-equal to its right. O(n) average.
-Private Function quickSelect(ByRef a() As Double, ByVal lo As Long, _
-                             ByVal hi As Long, ByVal k As Long) As Double
-    Dim i As Long, j As Long
-    Dim pivot As Double, t As Double
-
+Private Function quickSelect(ByRef a() As Double, ByVal lo As Long, ByVal hi As Long, ByVal k As Long) As Double
     Do While lo < hi
-        pivot = a((lo + hi) \ 2)
-        i = lo: j = hi
+        Dim i As Long: i = lo
+        Dim j As Long: j = hi
+        Dim pivot As Double: pivot = a((lo + hi) \ 2)
+        
         Do
             Do While a(i) < pivot: i = i + 1: Loop
             Do While a(j) > pivot: j = j - 1: Loop
             If i <= j Then
-                t = a(i): a(i) = a(j): a(j) = t
+                Dim t As Double: t = a(i): a(i) = a(j): a(j) = t
                 i = i + 1: j = j - 1
             End If
+        
         Loop While i <= j
 
         If k <= j Then
@@ -3549,11 +3565,12 @@ Private Function splitAtAssignment(ByVal expression As String) As Variant
     
     End If
     
-    Dim leftStr As String: leftStr = Trim$(left$(expression, pos - 1))
+    Dim leftStr As String: leftStr = Trim$(Left$(expression, pos - 1))
     Dim rightStr As String: rightStr = Trim$(mid$(expression, pos + 1))
 
     splitAtAssignment = Array(leftStr, rightStr)
     
 End Function
+
 
 

@@ -241,7 +241,7 @@ Private Sub delWsInClassModules()
     Dim vbc As VBComponent
     For Each vbc In ThisWorkbook.VBProject.VBComponents
     
-        If vbc.Type = vbext_ct_ClassModule And (left$(vbc.name, 2) = "sh" Or left$(vbc.name, 12) = "ThisWorkbook") Then
+        If vbc.Type = vbext_ct_ClassModule And (Left$(vbc.name, 2) = "sh" Or Left$(vbc.name, 12) = "ThisWorkbook") Then
             ThisWorkbook.VBProject.VBComponents.Remove vbc
         End If
     Next vbc
